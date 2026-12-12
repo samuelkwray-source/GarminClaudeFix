@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Training today</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--ink:#1d2421;--mute:#68736d;--line:#dfe4de;--accent:#1f7a5c}
+@media (prefers-color-scheme:dark){:root{--bg:#141a17;--card:#1c2420;--ink:#e8eee9;--mute:#93a099;--line:#2b3631;--accent:#5fcf9f}}
+*{box-sizing:border-box}
+body{margin:0;padding:max(16px,env(safe-area-inset-top)) 16px 32px;background:var(--bg);color:var(--ink);font:16px/1.4 Georgia,serif;max-width:560px;margin-inline:auto}
+h1{font-size:1.6rem;margin:8px 0 2px}
+.sub{color:var(--mute);font:0.85rem system-ui,sans-serif;margin:0 0 16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.m{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.m b{display:block;font-size:1.7rem;color:var(--accent)}
+.m span{font:0.8rem system-ui,sans-serif;color:var(--mute)}
+h2{font-size:1.1rem;margin:22px 0 8px}
+.row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row small{display:block;color:var(--mute);font:0.8rem system-ui,sans-serif}
+</style>
+</head>
+<body>
+<h1>Training today</h1>
+<p class="sub" id="sub">Loading…</p>
+<div class="grid" id="metrics"></div>
+<h2>Last 7 days</h2>
+<div id="acts"></div>
+<form id="lock" style="display:none;margin:0 0 16px">
+<input id="pw" type="password" placeholder="Passphrase" autocomplete="current-password" style="width:100%;padding:12px;font:1rem system-ui;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)">
+<button style="margin-top:8px;padding:12px 16px;font:1rem system-ui;border:0;border-radius:10px;background:var(--accent);color:var(--bg)">Unlock</button>
+</form>
+<script>
+const v=(x,u="")=>x==null?"–":x+u;
+const $=id=>document.getElementById(id);
+const b=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function decrypt(pw,f){
+  const km=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveKey"]);
+  const key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:b(f.salt),iterations:200000,hash:"SHA-256"},km,{name:"AES-GCM",length:256},false,["decrypt"]);
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:b(f.iv)},key,b(f.data));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+function render(d){
+  const t=d.days[0];
+  $("lock").style.display="none";
+  $("sub").textContent="Updated "+d.updated;
+  const items=[["Sleep",v(t.sleep_hours," h")],["Sleep score",v(t.sleep_score)],["HRV",v(t.hrv," ms")],["Resting HR",v(t.resting_hr," bpm")],["Body battery",v(t.body_battery)],["Steps",v(t.steps)]];
+  $("metrics").innerHTML=items.map(([l,x])=>`<div class="m"><b>${x}</b><span>${l}</span></div>`).join("");
+  $("acts").innerHTML=d.activities.length?d.activities.map(a=>`<div class="row"><div>${a.name||a.type}<small>${(a.start||"").slice(0,10)}</small></div><div style="text-align:right">${a.km} km<small>${a.minutes} min${a.avg_hr?" · "+a.avg_hr+" bpm":""}</small></div></div>`).join(""):"<p class='sub'>No activities in the last 7 days.</p>";
+}
+async function unlock(pw,f){
+  try{render(await decrypt(pw,f));try{localStorage.setItem("gpw",pw)}catch(e){}}
+  catch(e){$("sub").textContent="Wrong passphrase. Try again.";$("lock").style.display="block";try{localStorage.removeItem("gpw")}catch(e){}}
+}
+fetch("data.enc.json",{cache:"no-store"}).then(r=>r.json()).then(f=>{
+  let saved=null;try{saved=localStorage.getItem("gpw")}catch(e){}
+  $("sub").textContent="Locked";
+  if(saved)unlock(saved,f);else $("lock").style.display="block";
+  $("lock").onsubmit=e=>{e.preventDefault();unlock($("pw").value,f)};
+}).catch(()=>{$("sub").textContent="data.enc.json not found yet. Run the workflow once."});
+</script>
+</body>
+</html>

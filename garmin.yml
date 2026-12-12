@@ -1,0 +1,34 @@
+name: Refresh Garmin data
+on:
+  schedule:
+    - cron: "30 10 * * *"   # daily, 10:30 UTC
+  workflow_dispatch:         # lets you run it by hand
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.garminconnect
+          key: garmin-tokens-${{ github.run_id }}
+          restore-keys: garmin-tokens-
+      - run: pip install garminconnect cryptography
+      - run: python fetch_garmin.py
+        env:
+          GARMIN_EMAIL: ${{ secrets.GARMIN_EMAIL }}
+          GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+          DATA_PASSPHRASE: ${{ secrets.DATA_PASSPHRASE }}
+      - run: |
+          git config user.name "garmin-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data.enc.json
+          git diff --cached --quiet || git commit -m "Update Garmin data"
+          git push
